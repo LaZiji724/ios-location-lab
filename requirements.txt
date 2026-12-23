@@ -1,0 +1,33 @@
+# ios-location-lab 的 macOS 运行与打包依赖。
+#
+# 固定使用 Python 3.12，以与 pymobiledevice3 及开发者镜像解析链的
+# 预编译 wheel 保持一致。用 uv 创建环境：
+#     uv python install 3.12
+#     uv venv --python 3.12 .venv
+#     uv pip install --python .venv/bin/python -r requirements.txt
+
+pymobiledevice3==11.12.5
+
+# Web 服务层。pymobiledevice3 本身也依赖这两个，这里显式钉住版本，
+# 避免将来上游改依赖时被悄悄换掉。版本号取自本机实际装成的结果。
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+websockets==17.1
+
+# 「一键挂载开发者镜像」的依赖链。**我们的代码一行都没直接 import 它们**，
+# 全靠间接链拉进来：
+#     server/preflight.py → mobile_image_mounter.auto_mount
+#       → developer_disk_image.repo  （模块级 import requests）
+#       → pymobiledevice3.restore.tss（模块级 import requests / asn1）
+#       → pyimg4                      （restore/img4.py）
+# 正因为看不见，它们最容易被当成"没用的大包"清掉，然后一点挂载就 ModuleNotFoundError。
+# 显式钉住 + 在 spec 的 hiddenimports 里也声明一遍。
+requests==2.34.2
+urllib3==2.7.0
+pyimg4==0.8.8
+asn1==2.8.0
+certifi==2026.7.22
+developer-disk-image==0.3.0
+
+# 生成 macOS 可分发目录与 zip；普通运行也可保留此依赖。
+pyinstaller==6.22.3

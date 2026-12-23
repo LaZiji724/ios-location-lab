@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iOS 虚拟定位工具</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='11' fill='%234c8dff'/><circle cx='16' cy='16' r='4' fill='%23fff'/></svg>">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark"></span>
+    <h1>iOS 虚拟定位</h1>
+  </div>
+
+  <div class="topbar-actions">
+    <div class="status-pill" id="session-pill" data-state="off">未连接</div>
+    <button class="btn-primary" id="btn-connect">连接设备</button>
+    <button class="btn-ghost" id="btn-disconnect" disabled>断开</button>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- 左栏：地图常驻 -->
+  <section class="pane-map">
+    <div class="card card-flush map-card">
+      <div class="map-toolbar">
+        <div class="tile-picker">
+          <label for="tile-select">底图</label>
+          <select id="tile-select"></select>
+        </div>
+        <span class="crs-badge" id="crs-badge">WGS-84</span>
+        <button class="btn-ghost btn-xs" id="btn-locate">回到选定点</button>
+      </div>
+
+      <div id="map"></div>
+
+      <div class="map-foot">
+        <span id="map-readout">尚未选点</span>
+        <div class="legend">
+          <span><i class="dot dot-pick"></i>选定点<i class="tip">可拖动微调</i></span>
+          <span><i class="dot dot-device"></i>设备实际位置</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右栏：控制面板 -->
+  <section class="pane-side">
+
+    <!-- 地址搜索 -->
+    <div class="card">
+      <div class="card-head">
+        <h2>搜索地址</h2>
+        <span class="badge" id="search-provider">—</span>
+      </div>
+      <div class="search-row">
+        <input type="search" id="search-input" placeholder="输入地名、路口、商户名… 支持模糊词与英文" autocomplete="off">
+        <button class="btn-primary" id="btn-search">搜索</button>
+      </div>
+      <ul class="result-list" id="search-results"></ul>
+      <p class="hint hint-tight" id="search-hint">
+        搜到的点会写成 WGS-84 并设到地图上，之后<b>可以直接拖动标记微调</b>。
+      </p>
+    </div>
+
+    <!-- 定位控制 -->
+    <div class="card">
+      <div class="card-head">
+        <h2>定位控制</h2>
+        <div class="tabs" id="mode-tabs">
+          <button data-mode="fixed" class="active">固定点</button>
+          <button data-mode="route">路线</button>
+          <button data-mode="joystick">摇杆</button>
+        </div>
+      </div>
+
+      <!-- 固定点 -->
+      <div class="panel" data-panel="fixed">
+        <div class="field-row">
+          <label>纬度 <input type="number" id="input-lat" step="0.000001" value="39.907505"></label>
+          <label>经度 <input type="number" id="input-lon" step="0.000001" value="116.391276"></label>
+        </div>
+        <div class="btn-row">
+          <button class="btn-primary" id="btn-set" disabled>设定此坐标</button>
+          <button class="btn-danger" id="btn-clear" disabled>清除（恢复真实定位）</button>
+          <button class="btn-ghost" id="btn-fav-add">收藏此点</button>
+        </div>
+        <div class="coord-compare" id="coord-compare"></div>
+      </div>
+
+      <!-- 路线 -->
+      <div class="panel" data-panel="route" hidden>
+        <p class="hint">在地图上<b>依次点选途经点</b>即可铺路线。速度单位为米/秒。</p>
+        <div class="field-row">
+          <label>速度 <select id="route-speed"></select></label>
+          <label>途经点 <span class="counter" id="route-count">0 个</span></label>
+          <label>全长 <span class="counter" id="route-length">0 米</span></label>
+        </div>
+        <div class="btn-row">
+          <button class="btn-primary" id="btn-route-play" disabled>开始回放</button>
+          <button id="btn-route-stop" disabled>停止</button>
+          <button class="btn-ghost" id="btn-route-clear">清空</button>
+        </div>
+        <div class="btn-row btn-row-tight">
+          <button class="btn-ghost" id="btn-route-import">导入 GPX</button>
+          <button class="btn-ghost" id="btn-route-export" disabled>导出轨迹</button>
+          <button class="btn-ghost" id="btn-route-save">存进路线库</button>
+        </div>
+        <input type="file" id="file-gpx" accept=".gpx,application/gpx+xml" hidden>
+        <div class="progress-wrap" id="progress-wrap" hidden>
+          <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+          <span class="progress-text" id="progress-text"></span>
+        </div>
+      </div>
+
+      <!-- 摇杆 -->
+      <div class="panel" data-panel="joystick" hidden>
+        <p class="hint">
+          <b>按住拖动</b>摇杆决定方向（拖得越远越快），松开即停。方向以真北为零度顺时针计。
+        </p>
+        <div class="joystick-row">
+          <canvas id="joystick" width="220" height="220"></canvas>
+          <div class="joystick-info">
+            <div class="field-row">
+              <label>基准速度 <select id="joy-speed"></select></label>
+            </div>
+            <dl class="kv" id="joy-kv"></dl>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn-primary" id="btn-joy-start" disabled>进入摇杆模式</button>
+          <button class="btn-danger" id="btn-joy-stop" disabled>退出</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 场景库 -->
+    <div class="card">
+      <div class="card-head">
+        <h2>场景库</h2>
+        <div class="tabs" id="library-tabs">
+          <button data-lib="favorites" class="active">收藏地点</button>
+          <button data-lib="presets">场景预设</button>
+          <button data-lib="routes">路线库</button>
+        </div>
+      </div>
+
+      <div class="lib-panel" data-lib-panel="favorites">
+        <p class="hint">常去的测试点存下来，一键切换。</p>
+        <ul class="lib-list" id="favorites-list"></ul>
+      </div>
+
+      <div class="lib-panel" data-lib-panel="presets" hidden>
+        <p class="hint">把「坐标/路线 + 速度 + 手感 + 底图」打包成一整套测试场景，一键恢复。</p>
+        <ul class="lib-list" id="presets-list"></ul>
+      </div>
+
+      <div class="lib-panel" data-lib-panel="routes" hidden>
+        <p class="hint">存在 <code>data/routes/</code> 下的 GPX。别的工具导出的文件丢进去也会出现在这里。</p>
+        <ul class="lib-list" id="routes-list"></ul>
+      </div>
+    </div>
+
+    <!-- 设置 -->
+    <div class="card">
+      <details id="settings-details">
+        <summary><span>设置</span><span class="summary-hint" id="settings-summary">搜索服务 · 移动手感</span></summary>
+
+        <div class="sub-block">
+          <h3>地址搜索服务</h3>
+          <div class="field-row">
+            <label>服务商
+              <select id="geocoder-provider">
+                <option value="nominatim">Nominatim（OSM，免密钥）</option>
+                <option value="amap">高德（中文模糊搜索更强，需 key）</option>
+              </select>
+            </label>
+            <label>限定城市 <input type="text" id="geocode-city" placeholder="留空为全国，如：北京"></label>
+          </div>
+          <label class="field-block">
+            高德 key
+            <input type="password" id="amap-key" placeholder="到 console.amap.com 申请「Web 服务」类型的 key" autocomplete="off">
+            <small>
+              必须是「Web 服务」类型，不是 JS API 类型。存在 <code>data/config.json</code>，不会外传。
+              Nominatim 的国内 POI 覆盖较弱，要高精度中文模糊搜索就配这个。
+            </small>
+          </label>
+          <div class="btn-row">
+            <button class="btn-primary" id="btn-save-settings">保存设置</button>
+            <span class="inline-status" id="settings-status"></span>
+          </div>
+        </div>
+
+        <div class="sub-block">
+          <h3>移动手感</h3>
+          <p class="hint">
+            改动即时生效，<b>正在跑的路线或摇杆下一帧就会用上新值</b>。
+          </p>
+          <div class="motion-grid">
+            <label>
+              <span>推点频率 <b id="v-tick">—</b> Hz</span>
+              <input type="range" id="m-tick" min="1" max="30" step="1">
+              <small>本机实测设备上限 30.8 Hz，别超过 30</small>
+            </label>
+            <label>
+              <span>加减速 <b id="v-accel">—</b> m/s²</span>
+              <input type="range" id="m-accel" min="0.1" max="6" step="0.1">
+              <small>人走路约 0.5–1，汽车约 1.5–2.5</small>
+            </label>
+            <label>
+              <span>转弯减速阈值 <b id="v-angle">—</b>°</span>
+              <input type="range" id="m-angle" min="0" max="180" step="5">
+              <small>超过这个转角开始减速。180 = 永不减速</small>
+            </label>
+            <label>
+              <span>掉头速度倍数 <b id="v-factor">—</b></span>
+              <input type="range" id="m-factor" min="0" max="1" step="0.05">
+              <small>直角弯约压到 0.62×</small>
+            </label>
+            <label>
+              <span>摇杆松手减速度 <b id="v-jdecel">—</b> m/s²</span>
+              <input type="range" id="m-jdecel" min="0" max="20" step="0.5">
+              <small>0 = 瞬停；调小可做出"滑行一段"的手感</small>
+            </label>
+            <label>
+              <span>轨迹噪声 <b id="v-noise">—</b> 米</span>
+              <input type="range" id="m-noise" min="0" max="20" step="0.5">
+              <small>叠加 GPS 抖动，真实误差 3–5 米。默认关</small>
+            </label>
+          </div>
+          <div class="btn-row">
+            <button class="btn-ghost" id="btn-motion-reset">手感恢复默认</button>
+            <span class="summary-hint" id="motion-summary"></span>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <!-- 前置条件 -->
+    <div class="card">
+      <details id="preflight-details">
+        <summary>
+          <span>前置条件</span>
+          <span class="summary-hint" id="preflight-summary">检查中…</span>
+        </summary>
+        <p class="hint">
+          四道关卡缺一不可。任一项没通过，建隧道都会失败，所以这里逐项探明并告诉你该去手机上做什么。
+        </p>
+        <ul class="checklist" id="checklist">
+          <li data-key="device"><span class="dot"></span><span class="label">设备已插入</span><span class="detail"></span></li>
+          <li data-key="pair"><span class="dot"></span><span class="label">已配对（电脑被手机信任）</span><span class="detail"></span></li>
+          <li data-key="developer_mode"><span class="dot"></span><span class="label">开发者模式已开启</span><span class="detail"></span></li>
+          <li data-key="image"><span class="dot"></span><span class="label">开发者镜像已挂载</span><span class="detail"></span></li>
+        </ul>
+        <div class="device-select-row" id="device-select-row" hidden>
+          <label for="device-select">检测到多台设备 —— 选择要连的那一台</label>
+          <select id="device-select"></select>
+        </div>
+        <div class="device-line" id="device-line"></div>
+        <div class="device-line" id="channel-line"></div>
+        <div class="device-line" id="image-detail"></div>
+        <div class="btn-row">
+          <button class="btn-ghost" id="btn-recheck">重新体检</button>
+          <button class="btn-primary" id="btn-mount-image">挂载开发者镜像</button>
+          <button class="btn-ghost" id="btn-connect-force">跳过镜像检查并连接</button>
+        </div>
+        <p class="hint hint-tight">
+          挂载需要联网从 Apple 的镜像仓库下载，第一次可能要一两分钟。
+          程序按手机的系统版本自动选择对应的镜像类型。
+        </p>
+      </details>
+    </div>
+
+    <!-- 会话与日志 -->
+    <div class="card">
+      <details id="session-details">
+        <summary><span>会话详情</span><span class="summary-hint">UDID · 坐标 · 速度</span></summary>
+        <dl class="kv" id="session-kv"></dl>
+      </details>
+    </div>
+
+    <div class="card card-log">
+      <div class="card-head">
+        <h2>运行日志</h2>
+        <button class="btn-ghost btn-xs" id="btn-clear-log">清空</button>
+      </div>
+      <pre class="log" id="log"></pre>
+    </div>
+
+  </section>
+</main>
+
+<script src="vendor/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

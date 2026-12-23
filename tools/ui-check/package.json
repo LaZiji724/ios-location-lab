@@ -1,0 +1,12 @@
+{
+  "name": "ios-location-lab-ui-check",
+  "private": true,
+  "type": "module",
+  "description": "用本机 Chrome 无头加载前端页面，抓 console/pageerror 并模拟交互。仅用于开发期验证，不参与运行时。",
+  "scripts": {
+    "check": "node ui-check.mjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}
